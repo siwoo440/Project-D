@@ -1,0 +1,159 @@
+{
+  "halfWidth": 8,
+  "halfDepth": 4,
+  "prepareSeconds": 180,
+  "hq": 3,
+  "energy": 100,
+  "energyMax": 150,
+  "energyRate": 0.6,
+  "people": 1000,
+  "peopleMax": 1200,
+  "peopleRate": 2,
+  "stamina": 100,
+  "rewardTime": 120,
+  "rewardEnergy": 20,
+  "rewardPeople": 200,
+  "zoomMin": 3.8,
+  "zoomMax": 8.5,
+  "route": [
+    {
+      "x": -7,
+      "y": 1
+    },
+    {
+      "x": -4,
+      "y": 1
+    },
+    {
+      "x": -4,
+      "y": -2
+    },
+    {
+      "x": 0,
+      "y": -2
+    },
+    {
+      "x": 0,
+      "y": 2
+    },
+    {
+      "x": 4,
+      "y": 2
+    },
+    {
+      "x": 4,
+      "y": -1
+    },
+    {
+      "x": 7,
+      "y": -1
+    }
+  ],
+  "waves": [
+    {
+      "count": 5,
+      "interval": 2.1,
+      "hp": 58,
+      "speed": 1.15,
+      "armor": 0,
+      "portal": 190
+    },
+    {
+      "count": 8,
+      "interval": 1.65,
+      "hp": 85,
+      "speed": 1.35,
+      "armor": 1,
+      "portal": 270
+    },
+    {
+      "count": 10,
+      "interval": 1.35,
+      "hp": 105,
+      "speed": 1.5,
+      "armor": 3,
+      "portal": 340
+    },
+    {
+      "count": 10,
+      "interval": 1.12,
+      "hp": 130,
+      "speed": 1.6,
+      "armor": 4,
+      "portal": 420
+    },
+    {
+      "count": 13,
+      "interval": 1,
+      "hp": 138,
+      "speed": 1.72,
+      "armor": 5,
+      "portal": 500
+    },
+    {
+      "count": 14,
+      "interval": 0.9,
+      "hp": 155,
+      "speed": 1.75,
+      "armor": 6,
+      "portal": 640
+    },
+    {
+      "count": 16,
+      "interval": 0.84,
+      "hp": 172,
+      "speed": 1.9,
+      "armor": 8,
+      "portal": 760
+    }
+  ],
+  "sites": [
+    {
+      "ko": "초소",
+      "en": "Outpost",
+      "cost": 18,
+      "hp": 600,
+      "armor": 10,
+      "damage": 15,
+      "interval": 1,
+      "range": 6
+    },
+    {
+      "ko": "대포",
+      "en": "Cannon",
+      "cost": 30,
+      "hp": 900,
+      "armor": 22,
+      "damage": 70,
+      "interval": 2,
+      "range": 5
+    },
+    {
+      "ko": "훈련소",
+      "en": "Barracks",
+      "cost": 24,
+      "hp": 850,
+      "armor": 18,
+      "damage": 0,
+      "interval": 0,
+      "range": 0
+    }
+  ],
+  "rifle": {
+    "ko": "소총수",
+    "en": "Rifleman",
+    "cost": 10,
+    "hp": 100,
+    "armor": 10,
+    "damage": 15,
+    "interval": 1,
+    "range": 5
+  },
+  "rifleSpeed": 1.3,
+  "enemyDamage": 42,
+  "enemyRange": 1.05,
+  "enemyInterval": 1.3,
+  "upgradeCost": 16,
+  "upgradeRatio": 1.45,
+  "levelMax": 3
+}
