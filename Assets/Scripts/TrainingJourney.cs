@@ -264,6 +264,8 @@ namespace ProjectD // 프로젝트 네임스페이스
             }
             yield return WaitForScreen("MainMenu", "main"); // 메인 메뉴 진입 확인
             Require(PanelUI.HasLanguage && PanelUI.English == english, "실행 직후 언어 불일치"); // 저장 언어와 예상 언어 비교
+            CheckText(FindButton(L("새 게임", "New game")).GetComponentInChildren<Text>()); // 첫 메뉴 언어와 글자 경계
+            CheckText(FindButton(L("언어 선택", "Language")).GetComponentInChildren<Text>()); // 설정 진입 문구 검증
             yield return CancelNew(journey != "intro"); // 저장 상태별 새 게임 취소 검사
             if (journey == "intro") // 최초 실행의 새 캠페인 생성
             {
