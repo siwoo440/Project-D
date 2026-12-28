@@ -9,12 +9,11 @@ namespace ProjectD // 전투 외의 화면을 관리한다.
         string back; // 뒤로 가기 경로를 저장한다.
         District city; // 메뉴의 3D 배경을 관리한다.
         float elapsed; // 로고 노출 시간을 잰다.
-        static bool session; // 로비에 들어간 실행에서 이어하기를 제공한다.
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)] // 공통 로딩이 끝날 때마다 화면을 구성한다.
         static void Subscribe() // 최초 진입 전에 이벤트를 등록한다.
         {
-            session = false; // 이전 플레이 모드 상태를 지운다.
+            Campaign.Initialize(); // 저장소와 종료 시 처리를 연결한다.
             SceneFlow.Ready += Show; // 장면별 화면을 요청한다.
         }
         static void Show(string scene) // 전투 이외의 화면을 연다.
@@ -52,14 +51,16 @@ namespace ProjectD // 전투 외의 화면을 관리한다.
                     break; // 언어 화면 구성을 마친다.
                 case "MainMenu": // 게임을 새로 열거나 기존 로비로 복귀한다.
                     Heading(L("작전 지휘 시스템", "Operations command")); // 현재 메뉴를 안내한다.
-                    Btn(Words.NewGame,65,502,460,65,() => { session = true; Go("Lobby"); },true); // 새 훈련을 준비한다.
-                    Btn(session ? Words.Continue : L("이어하기   ·   기록 없음", "Continue   /   No session"),65,579,460,65,() => Go("Lobby")).interactable = session; // 복귀 기록이 없으면 이유를 표시한다.
+                    bool exists = Campaign.Exists; // 최신 저장이나 백업이 있는지 확인한다.
+                    Btn(Words.NewGame,65,502,460,65,AskNew,true); // 진행 초기화 전에 동의를 받는다.
+                    Btn(exists ? Words.Continue : L("이어하기   ·   기록 없음", "Continue   /   No session"),65,579,460,65,() => Enter(false)).interactable = exists; // 기록이 없으면 이어하기를 막는다.
                     Btn(L("언어 선택","Language"),65,656,223,61,() => Go("LanguageSelect")); // 사용 언어를 바꾼다.
                     Btn(L("종료","Quit"),302,656,223,61,Quit); // 확인 후 빌드를 종료한다.
                     break; // 시작 메뉴 구성을 마친다.
                 case "Lobby": // 사용 가능한 훈련으로 연결한다.
                     Heading(L("지휘부   /   작전 로비", "Headquarters   /   Lobby")); // 로비를 식별한다.
-                    Label(L("도심 외곽에 포탈이 열렸습니다.\n시설을 배치하고 지휘소를 지키세요.", "A rift has opened outside the city.\nBuild your defenses and protect HQ."),65,480,480,103,23,Light); // 작전의 목표를 전달한다.
+                    Label(L("시설을 배치해 지휘소를 지키세요.", "Build your defenses and protect HQ."),65,474,485,43,22,Light); // 훈련 목표를 안내한다.
+                    Label(Campaign.Summary(),65,520,480,73,20,Mint); // 진행 기록과 저장 상태를 표시한다.
                     Btn(L("작전 선택","Select operation"),65,609,460,69,() => Go("StageSelect"),true); // 스테이지 선택으로 이동한다.
                     back = "MainMenu"; // 주 메뉴로 복귀할 수 있다.
                     break; // 로비 구성을 마친다.
@@ -74,6 +75,16 @@ namespace ProjectD // 전투 외의 화면을 관리한다.
             if (back != null) Btn(Words.Back,65,712,460,58,() => Go(back)); // 공통 뒤로 가기를 표시한다.
         }
         void Heading(string title) => Label(title,65,404,490,61,30,Light,true); // 모든 화면 제목을 같은 위치에 둔다.
+        void AskNew() // 캠페인 이외의 설정은 유지한다고 알린다.
+        {
+            string prompt = Campaign.Exists ? L("기존 진행 기록과 백업을 지우고 새 게임을 시작할까요? 설정은 유지됩니다.", "Clear progress and backups for a new game? Settings will be kept.") : L("새 게임을 시작할까요?", "Start a new game?"); // 이전 저장 유무에 따라 질문을 바꾼다.
+            Confirm(prompt, Words.NewGame, () => Enter(true), Words.Cancel); // 취소하면 파일을 건드리지 않는다.
+        }
+        void Enter(bool fresh) // 저장 또는 복원 성공 이후에만 지휘부로 전환한다.
+        {
+            if (fresh ? Campaign.NewGame() : Campaign.Resume()) Go("Lobby"); // 실제 저장 기록으로 로비를 연다.
+            else Confirm(L("기록을 열 수 없습니다. 파일과 저장 공간, 게임 버전을 확인하세요.", "Cannot open save. Check files, space and game version."), Words.Retry, () => Enter(fresh), Words.Cancel); // 실패 시 다시 시도할 수 있다.
+        }
         void Choose(bool en) // 선택한 언어로 주 메뉴를 연다.
         {
             Language(en); // 언어를 저장한다.

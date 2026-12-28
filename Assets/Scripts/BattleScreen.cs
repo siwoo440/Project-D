@@ -214,6 +214,7 @@ namespace ProjectD // 전장 조작과 HUD를 연결한다.
             panel.raycastTarget = true; // 배경 조작을 막는다.
             Label(won ? L("방어 성공","VICTORY") : L("지휘소 함락","DEFEAT"),340,264,920,112,68,won ? Mint : Coral,true,Center); // 결과를 구분한다.
             Label($"WAVE  {battle.Number + 1} / {map.waves.Length}      ·      " + L($"처치 {battle.Kills}      ·      포탈 파괴 {battle.Rifts}", $"Kills {battle.Kills}      ·      Rifts {battle.Rifts}"),350,389,900,60,25,Light,true,Center); // 작전 통계를 표시한다.
+            if (!Campaign.Record(won, battle.Number + 1)) Label(L("저장 실패 · 로비에서 다시 시도합니다.", "Save failed. Retrying in the lobby."),350,450,900,48,21,Coral,true,Center); // 누락된 전적을 안내한다.
             Btn(Words.Lobby,495,512,292,76,() => SceneFlow.Instance.Go("Lobby")); // 로비로 복귀한다.
             Btn(Words.Retry,812,512,292,76,() => SceneFlow.Instance.Go("Battle"),true); // 초기 자원으로 전장을 다시 연다.
         }

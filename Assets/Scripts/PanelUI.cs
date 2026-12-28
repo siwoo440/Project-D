@@ -7,7 +7,11 @@ namespace ProjectD // 게임 화면 구현을 모은다.
 {
     public class PanelUI : MonoBehaviour // 메뉴와 전투 화면의 공통 UI를 제공한다.
     {
+#if PROJECT_D_QA // 시험 실행의 언어 설정을 실제 사용자와 분리한다.
+        static string LocaleKey => "ProjectD.QA.Language." + Environment.GetEnvironmentVariable("PROJECT_D_PROFILE"); // 검증 프로필의 선택을 기억한다.
+#else // 일반 배포본에서 기존 설정 키를 유지한다.
         const string LocaleKey = "ProjectD.Language"; // 게임 진행과 별도로 언어 설정을 보관한다.
+#endif // 공통 언어 판정을 사용한다.
         public static bool English => PlayerPrefs.GetInt(LocaleKey, 0) == 1; // 선택된 언어를 확인한다.
         public static bool HasLanguage => PlayerPrefs.HasKey(LocaleKey); // 최초 실행 여부를 확인한다.
         public static string L(string ko, string en) => English ? en : ko; // 선택한 언어의 문구를 반환한다.
