@@ -7,6 +7,7 @@ namespace ProjectD // 전장 표현을 게임 판정과 분리한다.
     public sealed class District : MonoBehaviour // 임시 3D 모형으로 도심 교차로를 구성한다.
     {
         const string Steel = "445974", Dark = "152335", Cyan = "+36F7E7", Hot = "+FF583E", Amber = "+FFC561"; // 표면과 발광부를 구분한다.
+        const float TiltFromVertical = 15f; // 수직으로 내려다보는 방향에서 벗어나는 각도를 지정한다.
         readonly Dictionary<string, Material> paints = new(); // 같은 색상의 재질을 공유한다.
         readonly Dictionary<Vector2Int, Renderer> tiles = new(); // 선택 중인 칸의 설치 가능 상태를 갱신한다.
         public Camera Eye { get; private set; } // 전장을 바라보는 카메라를 공개한다.
@@ -14,6 +15,7 @@ namespace ProjectD // 전장 표현을 게임 판정과 분리한다.
         public Transform Grid { get; private set; } // 바닥 모형을 묶는다.
         public Transform Trace { get; private set; } // 사격 효과가 들어갈 곳을 지정한다.
         TrainingMap map; // 전장과 메뉴가 같은 경로를 사용한다.
+        Vector3 frameOffset; // 이동 초점과 별도로 화면 구성에 맞는 중심 보정을 보관한다.
 
         public static Vector3 World(Vector2 p, float y = 0) => new(p.x, y, p.y); // 2차원 타일을 XZ 평면에 배치한다.
         public Transform Group(string id, Transform parent, Vector3 pos) // 독립적으로 움직일 하위 모형을 묶는다.
@@ -49,16 +51,21 @@ namespace ProjectD // 전장 표현을 게임 판정과 분리한다.
             t.localScale = new Vector3(w, shape == PrimitiveType.Cylinder ? h / 2 : h, d); // 원통의 기본 높이 차이를 보정한다.
             return t; // 추가 회전을 허용한다.
         }
+        public void ConfigureCamera(Camera eye, bool menu) // 메뉴와 전장에 같은 고정 탑다운 방향을 적용한다.
+        {
+            Eye = eye; // 이동과 타일 선택에 같은 카메라를 사용한다.
+            Eye.orthographic = true; // 원근에 따른 타일 크기 변화를 없앤다.
+            Eye.orthographicSize = menu ? 5.15f : 7.45f; // 메뉴는 지휘소를 확대하고 전장은 상하 패널 사이에 방호벽까지 담는다.
+            Eye.transform.rotation = Quaternion.Euler(90f - TiltFromVertical, 0f, 0f); // 가로세로 축을 유지하고 화면 위쪽을 향해 조금 기울인다.
+            frameOffset = menu ? Vector3.right * 3.5f : Vector3.forward * .24f; // 메뉴는 오른쪽에 지휘소를 놓고 전장은 패널 사이의 중앙에 맞춘다.
+            Look(Vector3.zero); // 첫 화면부터 이동할 때와 같은 보정을 적용한다.
+            Eye.clearFlags = CameraClearFlags.SolidColor; // 먼 도시가 끝나는 곳은 안개색으로 채운다.
+            Eye.backgroundColor = new Color32(16, 32, 53, 255); // 밤하늘 바탕색을 지정한다.
+        }
         public void Build(TrainingMap data, bool menu) // 공통 전장과 메인 메뉴 배경을 생성한다.
         {
             map = data; // 타일 경계와 이동 경로를 가져온다.
-            Eye = Camera.main; // 각 장면의 기본 카메라를 사용한다.
-            Eye.orthographic = true; // 원근에 따른 타일 크기 변화를 없앤다.
-            Eye.orthographicSize = menu ? 4.55f : 6.65f; // 메뉴는 지휘소를 더 크게 보여준다.
-            Eye.transform.rotation = Quaternion.Euler(menu ? 34 : 52, menu ? -30 : 13, 0); // 기울어진 고정 시점을 지정한다.
-            Look(menu ? new Vector3(3, .35f, -.5f) : Vector3.zero); // 화면 중심을 정한다.
-            Eye.clearFlags = CameraClearFlags.SolidColor; // 먼 도시가 끝나는 곳은 안개색으로 채운다.
-            Eye.backgroundColor = new Color32(16, 32, 53, 255); // 밤하늘 바탕색을 지정한다.
+            ConfigureCamera(Camera.main, menu); // 각 장면의 기본 카메라에 탑다운 구도를 적용한다.
             RenderSettings.ambientMode = AmbientMode.Flat; // 어두운 면에도 간접광을 비춘다.
             RenderSettings.ambientLight = new Color(.48f, .57f, .72f); // 차가운 도시의 그늘을 표현한다.
             var sun = FindFirstObjectByType<Light>(); // 기본 방향 조명을 찾는다.
@@ -84,7 +91,19 @@ namespace ProjectD // 전장 표현을 게임 판정과 분리한다.
             Portal(); // 적의 진입 지점을 만든다.
             Headquarters(); // 아군의 방어 목표를 만든다.
         }
-        public void Look(Vector3 focus) => Eye.transform.position = focus - Eye.transform.forward * 28; // 회전 없이 카메라 초점만 이동한다.
+        public void Look(Vector3 focus) => Eye.transform.position = focus + frameOffset - Eye.transform.forward * 28; // 구도를 유지하며 카메라 초점만 이동한다.
+        public bool TryTile(Vector2 pointer, out Vector2Int tile) // 포인터 아래의 지면을 찾아 가장 가까운 칸으로 변환한다.
+        {
+            Ray ray = Eye.ScreenPointToRay(pointer); // 현재 카메라 위치와 확대율로 광선을 만든다.
+            if (!new Plane(Vector3.up, 0).Raycast(ray, out float depth)) // 지면과 만나는 지점이 있는지 확인한다.
+            {
+                tile = default; // 교차하지 않으면 사용할 좌표를 비운다.
+                return false; // 지면 밖으로 향하는 입력을 무시한다.
+            }
+            Vector3 hit = ray.GetPoint(depth); // 바닥의 월드 좌표를 구한다.
+            tile = new Vector2Int(Mathf.RoundToInt(hit.x), Mathf.RoundToInt(hit.z)); // 전장 경계 검사를 위해 외부 좌표도 그대로 돌려준다.
+            return true; // 타일 좌표가 계산되었음을 알린다.
+        }
         static string Paving(Vector2Int p) => (p.x + p.y) % 2 == 0 ? "455B70" : "40556B"; // 명도를 교차시켜 타일을 읽기 쉽게 한다.
         public void Highlight(bool show, Vector2Int hover, bool valid) // 배치할 때만 설치 가능 영역을 드러낸다.
         {

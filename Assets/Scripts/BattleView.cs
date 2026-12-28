@@ -84,7 +84,8 @@ namespace ProjectD // 전투 판정과 3D 모형을 분리한다.
                 city.Part(h, Red, 0, .56f, .16f, .29f, .31f, .29f, PrimitiveType.Sphere); // 붉은 핵을 밝혀 식별한다.
                 foreach (int k in new[] { -1, 1 }) city.Part(h, "+FF8643", .26f * k, .42f, -.04f, .11f, .64f, .16f).localRotation = Quaternion.Euler(-27, 0, -30 * k); // 양측에 가시를 배치한다.
             }
-            var bar = city.Group("Health", b, Vector3.up * (a.kind < 3 ? 1.15f : .92f)); // 개체 위쪽에 체력 막대를 둔다.
+            var bar = city.Group("Health", b, Vector3.zero); // 개체와 함께 이동할 막대를 준비한다.
+            bar.position = b.position + city.Eye.transform.up * (a.kind < 3 ? .72f : .55f) - city.Eye.transform.forward * 1.4f; // 포신과 헬멧에 가려지지 않도록 화면 위쪽으로 띄운다.
             bar.rotation = city.Eye.transform.rotation; // 카메라와 평행하게 표시한다.
             city.Part(bar, Navy, 0, 0, 0, .76f, .094f, .025f); // 막대 뒤에 검은 배경을 둔다.
             var fill = city.Part(bar, a.kind == 4 ? Red : Teal, 0, 0, -.03f, .7f, .05f, .02f); // 진영에 따라 체력색을 선택한다.

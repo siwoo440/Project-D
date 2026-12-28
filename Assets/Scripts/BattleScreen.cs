@@ -38,7 +38,7 @@ namespace ProjectD // 전장 조작과 HUD를 연결한다.
             map = TrainingMap.Read(); // 현재 전장의 데이터만 불러온다.
             battle = new Defense(map); // 시작 체력과 자원을 지급한다.
             city = gameObject.AddComponent<District>(); // 전장 객체를 준비한다.
-            city.Build(map, false); // 고정된 쿼터뷰로 전장을 만든다.
+            city.Build(map, false); // 수직에서 15도 기울인 탑다운 시점으로 전장을 만든다.
             view = gameObject.AddComponent<BattleView>(); // 모형 표시기를 생성한다.
             view.Bind(city, battle); // 판정 이벤트를 모형에 연결한다.
             Setup(); // 공통 캔버스를 준비한다.
@@ -165,10 +165,7 @@ namespace ProjectD // 전장 조작과 HUD를 연결한다.
             if (m == null) return; // 포인터가 없을 때 입력을 생략한다.
             if (m.rightButton.wasPressedThisFrame) Pick(-1); // 비용 없이 배치와 선택을 취소한다.
             if (!ui) city.Eye.orthographicSize = Mathf.Clamp(city.Eye.orthographicSize - Mathf.Clamp(m.scroll.ReadValue().y, -1, 1) * .65f, map.zoomMin, map.zoomMax); // 맵 설정 안에서 확대와 축소를 적용한다.
-            Ray ray = city.Eye.ScreenPointToRay(m.position.ReadValue()); // 화면의 위치에서 전장 방향으로 투영한다.
-            if (!new Plane(Vector3.up, 0).Raycast(ray, out float depth)) return; // 바닥 평면을 찾는다.
-            Vector3 hit = ray.GetPoint(depth); // 바닥의 월드 좌표를 구한다.
-            Vector2Int tile = new(Mathf.RoundToInt(hit.x), Mathf.RoundToInt(hit.z)); // 가장 가까운 타일 중심으로 맞춘다.
+            if (!city.TryTile(m.position.ReadValue(), out var tile)) return; // 현재 시점과 줌에 맞춰 조준한 칸을 구한다.
             if (slot >= 0) // 시설 배치를 미리 보여준다.
             {
                 int type = slot; // 예약 시에도 시설 종류를 유지한다.
