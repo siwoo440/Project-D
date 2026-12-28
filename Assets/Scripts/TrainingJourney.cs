@@ -266,6 +266,7 @@ namespace ProjectD // 프로젝트 네임스페이스
             Require(PanelUI.HasLanguage && PanelUI.English == english, "실행 직후 언어 불일치"); // 저장 언어와 예상 언어 비교
             CheckText(FindButton(L("새 게임", "New game")).GetComponentInChildren<Text>()); // 첫 메뉴 언어와 글자 경계
             CheckText(FindButton(L("언어 선택", "Language")).GetComponentInChildren<Text>()); // 설정 진입 문구 검증
+            yield return SoundSettings(); // 채널별 조정과 취소
             yield return CancelNew(journey != "intro"); // 저장 상태별 새 게임 취소 검사
             if (journey == "intro") // 최초 실행의 새 캠페인 생성
             {
@@ -276,6 +277,7 @@ namespace ProjectD // 프로젝트 네임스페이스
             yield return WaitForScreen("Lobby", "lobby"); // 첫 로비 진입 확인
             Require(!string.IsNullOrEmpty(ReadRecords()[0]), "로비 캠페인 누락"); // 활성 캠페인 파일 확인
             Require(Campaign.MatchesDisk(), "캠페인과 로비 상태 불일치"); // 재실행 후 실제 JSON 대조
+            Require(music && music.GetComponent<AudioManager>() == SingleActive<AudioManager>(), "음악 재생기 교체"); // 로비 진입 후 참조 유지
             Debug.Log("JOURNEY_SAVE_OK " + journey); // 실행 유형별 복원 확인
             if (journey != "resume") yield return Battle(); // 한영 전장 동선 검증
             Click(L("뒤로", "Back")); // 메인 메뉴 복귀 요청
