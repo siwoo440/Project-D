@@ -1,23 +1,25 @@
-using System.Linq; // 빌드에 포함한 씬만 순서대로 추출한다.
-using UnityEditor; // 독립 실행 파일을 빌드한다.
-using UnityEditor.Build; // 실패 원인을 명시해 배치 실행을 중단한다.
-using UnityEditor.Build.Reporting; // 파일 작성 결과를 판정한다.
+using System.Linq; // 빌드 대상 씬 추출
+using UnityEditor; // 독립 실행 파일 생성
+using UnityEditor.Build; // 배치 빌드 예외 처리
+using UnityEditor.Build.Reporting; // 빌드 결과 판정
 
-public static class WindowsBuild // 시험 실행과 사용자 실행의 코드를 분리한다.
+public static class WindowsBuild // 윈도우 빌드 유형 구분
 {
-    public static void QA() => Build(true); // 독립 시험 프로필과 화면 검증 기능을 넣는다.
-    public static void Release() => Build(false); // 사용자 빌드에서 검증 전용 코드를 제외한다.
-    static void Build(bool test) // 동일한 씬 구성으로 두 종류의 빌드를 생성한다.
+    public static void QA() => Build(true); // 독립 검증 프로필 적용
+    public static void Release() => Build(false); // 배포본의 검증 코드 제외
+    static void Build(bool test) // 공통 빌드 설정 적용
     {
-        var options = new BuildPlayerOptions // 대상 장치와 진입 순서를 정의한다.
+        var options = new BuildPlayerOptions // 빌드 옵션 구성
         {
-            target = BuildTarget.StandaloneWindows64, // 윈도우 64비트에서 실행한다.
-            scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray(), // 등록 순서를 유지한다.
-            locationPathName = test ? "Builds/QA/Project-D.exe" : "Builds/Windows/Project-D.exe", // 검증 파일이 배포본을 덮지 않게 한다.
-            extraScriptingDefines = test ? new[] { "PROJECT_D_QA" } : new string[0] // 자동 입력은 시험 빌드에만 허용한다.
+            target = BuildTarget.StandaloneWindows64, // 윈도우 64비트 대상
+            scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray(), // 등록된 씬 순서 유지
+            locationPathName = test ? "Builds/QA/Project-D.exe" : "Builds/Windows/Project-D.exe", // 검증용과 배포용 경로 분리
+            extraScriptingDefines = test ? new[] { "PROJECT_D_QA" } : new string[0] // 검증 빌드 전용 자동 입력
         };
-        var summary = BuildPipeline.BuildPlayer(options).summary; // 플레이어 생성 결과를 확인한다.
-        if (summary.result != BuildResult.Succeeded) throw new BuildFailedException(summary.result.ToString()); // 실패를 배치 실행에 전달한다.
-        UnityEngine.Debug.Log($"BUILD_OK {summary.outputPath} {summary.totalSize}"); // 결과 파일의 경로와 크기를 남긴다.
+        if (options.scenes.Length == 0 || !options.scenes[0].EndsWith("/Bootstrap.unity")) throw new BuildFailedException("Bootstrap 진입 씬 누락"); // 첫 실행 경로 확인
+        var summary = BuildPipeline.BuildPlayer(options).summary; // 플레이어 빌드 결과
+        if (summary.result != BuildResult.Succeeded) throw new BuildFailedException(summary.result.ToString()); // 배치 빌드 실패 보고
+        if (!System.IO.File.Exists(summary.outputPath)) throw new BuildFailedException("실행 파일 누락"); // 실제 산출물 확인
+        UnityEngine.Debug.Log($"BUILD_OK {summary.outputPath} {summary.totalSize}"); // 실행 파일 경로와 크기 기록
     }
 }
