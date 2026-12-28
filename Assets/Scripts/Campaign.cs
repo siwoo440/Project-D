@@ -1,67 +1,75 @@
-using System; // 저장 시각을 현지 시간으로 변환한다.
-using System.IO; // 저장 위치를 운영체제에 맞게 결합한다.
-using UnityEngine; // 실행 환경에 맞는 영구 저장 경로를 읽는다.
+using System; // 시각 변환과 수학 함수 사용
+using System.IO; // 저장 경로 결합 기능 사용
+using UnityEngine; // 유니티 저장 경로와 종료 이벤트 사용
 
-namespace ProjectD // 훈련 캠페인의 영속 상태를 관리한다.
+namespace ProjectD // 프로젝트 공통 네임스페이스
 {
-    public static class Campaign // 화면이 바뀌어도 현재 진행 기록을 유지한다.
+    public static class Campaign // 화면 간 캠페인 상태 유지
     {
-        static CampaignStore store; // 캠페인 파일을 순환 백업과 함께 관리한다.
-        static CampaignData data; // 전장에 종속되지 않는 결과만 남긴다.
-        static bool dirty; // 기록에 실패하면 다음 지휘부 복귀 때 다시 시도한다.
-        static int recovered; // 복원한 백업 번호를 안내한다.
-        public static bool Exists => dirty || store.Exists; // 복구할 수 있는 기록도 이어하기에 포함한다.
+        static CampaignStore store; // 백업을 포함한 캠페인 저장소
+        static CampaignData data; // 현재 캠페인 기록
+        static bool dirty; // 미저장 변경 여부
+        static int recovered; // 복원된 백업 번호
+        public static bool Exists => dirty || store.Exists; // 이어하기 기록 유무 확인
 
-        public static void Initialize() // 새 실행에서만 저장 위치와 메모리를 초기화한다.
+        public static void Initialize() // 캠페인 저장 환경 초기화
         {
-            string folder = Path.Combine(Application.persistentDataPath, "Training"); // 일반 플레이 기록을 독립 폴더에 둔다.
-#if PROJECT_D_QA // 자동 시험 기록을 플레이어의 기록과 분리한다.
-            folder = Path.Combine(Application.persistentDataPath, "QA", Environment.GetEnvironmentVariable("PROJECT_D_PROFILE") ?? "default"); // 재실행 검증에 같은 프로필을 사용한다.
-#endif // 선택된 저장 경로를 실제 저장소에 전달한다.
-            store = new CampaignStore(folder); // 메인 메뉴가 열리기 전에 저장소를 준비한다.
-            data = null; // 이전 편집기 실행의 기록을 비운다.
-            dirty = false; // 미반영 결과가 없는 상태로 정한다.
-            recovered = 0; // 백업 안내를 초기화한다.
-            Application.quitting -= OnQuit; // 도메인 유지 실행에서도 중복 등록을 막는다.
-            Application.quitting += OnQuit; // 종료 전 미반영 데이터를 한 번 더 저장한다.
+            string folder = Path.Combine(Application.persistentDataPath, "Training"); // 일반 플레이 저장 경로 지정
+#if PROJECT_D_QA // 자동 시험 환경 구분
+            folder = Path.Combine(Application.persistentDataPath, "QA", Environment.GetEnvironmentVariable("PROJECT_D_PROFILE") ?? "default"); // 시험 프로필별 저장 경로 지정
+#endif // 환경별 저장 경로 확정
+            store = new CampaignStore(folder); // 캠페인 저장소 생성
+            data = null; // 이전 실행 기록 초기화
+            dirty = false; // 미저장 표시 해제
+            recovered = 0; // 복원 번호 초기화
+            Application.quitting -= OnQuit; // 중복 종료 이벤트 해제
+            Application.quitting += OnQuit; // 종료 전 저장 이벤트 등록
         }
-        public static bool NewGame() // 최종 확인을 거친 뒤에만 이전 기록을 교체한다.
+        public static bool NewGame() // 새 캠페인으로 전환
         {
-            if (!store.TryNew(out var fresh)) return false; // 디스크 저장 실패 시 기존 메모리도 보존한다.
-            data = fresh; // 첫 지휘부 기록을 사용한다.
-            recovered = 0; // 이전 복구 안내를 지운다.
-            dirty = false; // 저장이 검증된 상태를 표시한다.
-            return true; // 로비 진입을 허용한다.
+            if (!store.TryNew(out var fresh)) return false; // 초기 저장 실패 시 기존 기록 유지
+            data = fresh; // 새 로비 기록 적용
+            recovered = 0; // 이전 복원 안내 초기화
+            dirty = false; // 저장 완료 상태 반영
+            return true; // 새 게임 생성 성공 반환
         }
-        public static bool Resume() // 가장 최근에 검증한 지휘부를 연다.
+        public static bool Resume() // 기존 캠페인 이어하기
         {
-            if (dirty) return Flush(); // 메모리에 남은 결과를 과거 기록으로 덮지 않는다.
-            if (!store.TryLoad(out var saved, out recovered)) return false; // 복구할 수 없으면 메뉴를 유지한다.
-            data = saved; // 스테이지 중간 상태 없이 지휘부만 복원한다.
-            return true; // 복원 성공을 전달한다.
+            if (dirty) return Flush(); // 미저장 결과 우선 반영
+            if (!store.TryLoad(out var saved, out recovered)) return false; // 불러오기 실패 시 진입 보류
+            data = saved; // 저장된 로비 기록 복원
+            return true; // 복원 성공 반환
         }
-        public static bool Record(bool won, int wave) // 최종 판정 한 번마다 전적을 누적한다.
+        public static bool Record(bool won, int wave) // 전투 결과 누적과 저장
         {
-            if (data == null) return false; // 편집기의 전장 단독 실행으로 저장 기록이 바뀌지 않게 한다.
-            data.attempts++; // 승리와 패배를 모두 집계한다.
-            if (won) data.victories++; // 승리 횟수를 반영한다.
-            data.bestWave = Math.Max(data.bestWave, wave); // 가장 멀리 도달한 웨이브를 보존한다.
-            dirty = true; // 갱신이 필요함을 표시한다.
-            return Flush(); // 판정 직후 결과를 검증해 저장한다.
+            if (data == null) return false; // 캠페인 없는 단독 전투 제외
+            data.attempts++; // 훈련 횟수 증가
+            if (won) data.victories++; // 승리 횟수 증가
+            data.bestWave = Math.Max(data.bestWave, wave); // 최고 도달 웨이브 갱신
+            dirty = true; // 저장 필요 상태 표시
+            return Flush(); // 판정 직후 전적 저장
         }
-        static void OnQuit() => Flush(); // 중복된 백업 없이 변경된 내용만 기록한다.
-        static bool Flush() // 아직 쓰지 못한 전적을 다시 저장한다.
+        static void OnQuit() => Flush(); // 종료 전 미저장 기록 반영
+        static bool Flush() // 미저장 전적 저장 시도
         {
-            if (dirty && store.TrySave(data)) dirty = false; // 성공할 때만 재시도 표시를 지운다.
-            return !dirty; // 저장 가능 여부를 화면에 전달한다.
+            if (dirty && store.TrySave(data)) dirty = false; // 저장 성공 시 재시도 표시 해제
+            return !dirty; // 저장 완료 여부 반환
         }
-        public static string Summary() // 재실행한 사용자가 복원 내용을 확인하게 한다.
+#if PROJECT_D_QA // 검증용 프로필만 재조회
+        internal static bool MatchesDisk() // 활성 기록과 로비 상태 비교
         {
-            if (data == null) return ""; // 편집기의 로비 단독 실행을 지원한다.
-            if (!Flush()) return PanelUI.L("저장 실패 · 저장 공간을 확인해 주세요.", "Save failed. Check available disk space."); // 기록이 보류 중이면 알려 준다.
-            var stamp = new DateTime(data.savedUtcTicks, DateTimeKind.Utc).ToLocalTime(); // 사용자 지역의 시각을 계산한다.
-            var note = recovered == 0 ? "" : PanelUI.L($"백업 {recovered} 복원   ", $"Backup {recovered} restored   "); // 복원 경위를 알린다.
-            return PanelUI.L($"{data.attempts}전 {data.victories}승   ·   최고 웨이브 {data.bestWave}", $"{data.victories} wins / {data.attempts} battles   ·   Best wave {data.bestWave}") + $"\n{note}{stamp:yyyy.MM.dd   HH:mm}"; // 전적과 저장 시각을 표시한다.
+            if (data == null || dirty || !File.Exists(store.ActivePath)) return false; // 미저장 상태 제외
+            string expected = JsonUtility.ToJson(data); // 현재 지휘부 정보
+            return data.checkpoint == "Lobby" && expected == File.ReadAllText(store.ActivePath); // 전적과 저장 시각까지 일치
+        }
+#endif // 일반 실행 파일에서 시험 코드 제외
+        public static string Summary() // 캠페인 요약 문구 생성
+        {
+            if (data == null) return ""; // 기록이 없으면 빈 문구 반환
+            if (!Flush()) return PanelUI.L("저장 실패 · 저장 공간을 확인해 주세요.", "Save failed. Check available disk space."); // 저장 실패 안내
+            var stamp = new DateTime(data.savedUtcTicks, DateTimeKind.Utc).ToLocalTime(); // 저장 시각을 현지 시각으로 변환
+            var note = recovered == 0 ? "" : PanelUI.L($"백업 {recovered} 복원   ", $"Backup {recovered} restored   "); // 백업 복원 안내 구성
+            return PanelUI.L($"{data.attempts}전 {data.victories}승   ·   최고 웨이브 {data.bestWave}", $"{data.victories} wins / {data.attempts} battles   ·   Best wave {data.bestWave}") + $"\n{note}{stamp:yyyy.MM.dd   HH:mm}"; // 전적과 저장 시각 표시
         }
     }
 }
