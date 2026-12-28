@@ -1,177 +1,194 @@
-using System.Collections.Generic; // 전장 재질과 타일을 재사용한다.
-using UnityEngine; // 입체 전장의 메시와 조명을 제어한다.
-using UnityEngine.Rendering; // 도심 환경광을 조정한다.
+using System.Collections.Generic; // 재질과 타일 목록
+using UnityEngine; // 전장 메시와 조명 제어
+using UnityEngine.Rendering; // 도심 환경광 설정
 
-namespace ProjectD // 전장 표현을 게임 판정과 분리한다.
+namespace ProjectD // 전장 표현 영역
 {
-    public sealed class District : MonoBehaviour // 임시 3D 모형으로 도심 교차로를 구성한다.
+    public sealed class District : MonoBehaviour // 도심 교차로와 카메라
     {
-        const string Steel = "445974", Dark = "152335", Cyan = "+36F7E7", Hot = "+FF583E", Amber = "+FFC561"; // 표면과 발광부를 구분한다.
-        const float TiltFromVertical = 15f; // 수직으로 내려다보는 방향에서 벗어나는 각도를 지정한다.
-        readonly Dictionary<string, Material> paints = new(); // 같은 색상의 재질을 공유한다.
-        readonly Dictionary<Vector2Int, Renderer> tiles = new(); // 선택 중인 칸의 설치 가능 상태를 갱신한다.
-        public Camera Eye { get; private set; } // 전장을 바라보는 카메라를 공개한다.
-        public Transform Gate { get; private set; } // 포탈 회전 링을 보관한다.
-        public Transform Grid { get; private set; } // 바닥 모형을 묶는다.
-        public Transform Trace { get; private set; } // 사격 효과가 들어갈 곳을 지정한다.
-        TrainingMap map; // 전장과 메뉴가 같은 경로를 사용한다.
-        Vector3 frameOffset; // 이동 초점과 별도로 화면 구성에 맞는 중심 보정을 보관한다.
+        public const float Pitch = 60f; // 지면 기준 60도 시점
+        Mesh ground; // 도로 통합 메시
+        Material asphalt; // 노면 전용 재질
+        Transform route; // 이동 노드 안내선
+        readonly List<Mesh> blocks = new(); // 건물별 통합 메시
+        readonly Dictionary<string, Material> paints = new(); // 색상별 공유 재질
+        public Camera Eye { get; private set; } // 전장 카메라
+        public Transform Gate { get; private set; } // 포탈 회전 고리
+        public Transform Grid { get; private set; } // 바닥 모형 묶음
+        public Transform Trace { get; private set; } // 사격 효과 기준점
+        TrainingMap map; // 공통 훈련 지도
+        Vector3 frameOffset; // 화면 중심 보정값
 
-        public static Vector3 World(Vector2 p, float y = 0) => new(p.x, y, p.y); // 2차원 타일을 XZ 평면에 배치한다.
-        public Transform Group(string id, Transform parent, Vector3 pos) // 독립적으로 움직일 하위 모형을 묶는다.
+        public static Vector3 World(Vector2 p, float y = 0) => new(p.x, y, p.y); // 격자 좌표를 지면 좌표로 변환
+        public Transform Group(string id, Transform parent, Vector3 pos) // 하위 모형 묶음 구성
         {
-            var t = new GameObject(id).transform; // 모형 루트를 만든다.
-            t.SetParent(parent, false); // 부모를 기준으로 위치를 설정한다.
-            t.localPosition = pos; // 원하는 타일에 배치한다.
-            return t; // 회전과 이동이 가능한 참조를 반환한다.
+            var t = new GameObject(id).transform; // 모형 루트 생성
+            t.SetParent(parent, false); // 부모 기준 좌표 적용
+            t.localPosition = pos; // 타일 위치 지정
+            return t; // 모형 기준점 반환
         }
-        public Material Surface(string code) => Paint(code); // 전투 표시에서도 기존 재질을 재사용한다.
-        Material Paint(string code) // 실내등과 일반 표면을 구분한다.
+        public Material Surface(string code) => Paint(code); // 전투 모형 재질 공유
+        Material Paint(string code) // 표면과 발광 재질 선택
         {
-            if (paints.TryGetValue(code, out var mat)) return mat; // 생성한 재질을 다시 사용한다.
-            bool glow = code[0] == '+'; // 발광 모형은 조명에 영향받지 않게 한다.
-            mat = new Material(Resources.Load<Material>(glow ? "Neon" : "Solid")); // 빌드에 포함된 URP 재질을 복제한다.
-            ColorUtility.TryParseHtmlString("#" + code.TrimStart('+'), out var color); // 팔레트를 변환한다.
-            mat.SetColor("_BaseColor", color); // 기본색을 적용한다.
-            paints.Add(code, mat); // 같은 모형끼리 재질을 공유한다.
-            return mat; // 새 표면을 반환한다.
+            if (paints.TryGetValue(code, out var mat)) return mat; // 기존 재질 재사용
+            bool glow = code[0] == '+'; // 발광 표시 확인
+            mat = glow ? new Material(Resources.Load<Material>("Neon")) : new Material(Resources.Load<Shader>("CitySurface")); // 발광부와 셀 채색 분리
+            ColorUtility.TryParseHtmlString("#" + code.TrimStart('+'), out var color); // 색상 코드 변환
+            mat.SetColor("_BaseColor", color); // 기본색 적용
+            paints.Add(code, mat); // 공유 재질 등록
+            return mat; // 새 재질 반환
         }
-        void OnDestroy() // 장면 재진입 시 임시 재질을 정리한다.
+        void OnDestroy() // 장면 전환용 자원 정리
         {
-            foreach (var mat in paints.Values) Destroy(mat); // 새로 만든 재질만 해제한다.
+            if (ground) Destroy(ground); // 노면 메시 해제
+            if (asphalt) Destroy(asphalt); // 노면 재질 해제
+            foreach (var mesh in blocks) Destroy(mesh); // 도심 장식 메시 정리
+            foreach (var mat in paints.Values) Destroy(mat); // 생성한 재질 해제
         }
-        public Transform Part(Transform parent, string color, float x, float y, float z, float w, float h, float d, PrimitiveType shape = PrimitiveType.Cube) // 구획별 크기의 메시를 만든다.
+        public Transform Part(Transform parent, string color, float x, float y, float z, float w, float h, float d, PrimitiveType shape = PrimitiveType.Cube) // 크기별 모형 부품 생성
         {
-            var o = GameObject.CreatePrimitive(shape); // 메시가 갖춰진 도형을 만든다.
-            Destroy(o.GetComponent<Collider>()); // 타일 판정에 불필요한 물리 충돌을 제거한다.
-            o.GetComponent<Renderer>().sharedMaterial = Paint(color); // 공통 재질을 연결한다.
-            var t = o.transform; // 지역 좌표를 적용한다.
-            t.SetParent(parent, false); // 소속 모형 아래에 묶는다.
-            t.localPosition = new Vector3(x, y, z); // 부품 위치를 지정한다.
-            t.localScale = new Vector3(w, shape == PrimitiveType.Cylinder ? h / 2 : h, d); // 원통의 기본 높이 차이를 보정한다.
-            return t; // 추가 회전을 허용한다.
+            var o = GameObject.CreatePrimitive(shape); // 기본 입체 도형 생성
+            Destroy(o.GetComponent<Collider>()); // 불필요한 물리 충돌 제거
+            o.GetComponent<Renderer>().sharedMaterial = Paint(color); // 공통 재질 연결
+            var t = o.transform; // 좌표 변환 참조
+            t.SetParent(parent, false); // 상위 모형 지정
+            t.localPosition = new Vector3(x, y, z); // 부품 위치 지정
+            t.localScale = new Vector3(w, shape == PrimitiveType.Cylinder ? h / 2 : h, d); // 원통 기본 높이 보정
+            return t; // 회전용 부품 참조 반환
         }
-        public void ConfigureCamera(Camera eye, bool menu) // 메뉴와 전장에 같은 고정 탑다운 방향을 적용한다.
+        public void ConfigureCamera(Camera eye, bool menu) // 메뉴와 전장 공통 시점 설정
         {
-            Eye = eye; // 이동과 타일 선택에 같은 카메라를 사용한다.
-            Eye.orthographic = true; // 원근에 따른 타일 크기 변화를 없앤다.
-            Eye.orthographicSize = menu ? 5.15f : 7.45f; // 메뉴는 지휘소를 확대하고 전장은 상하 패널 사이에 방호벽까지 담는다.
-            Eye.transform.rotation = Quaternion.Euler(90f - TiltFromVertical, 0f, 0f); // 가로세로 축을 유지하고 화면 위쪽을 향해 조금 기울인다.
-            frameOffset = menu ? Vector3.right * 3.5f : Vector3.forward * .24f; // 메뉴는 오른쪽에 지휘소를 놓고 전장은 패널 사이의 중앙에 맞춘다.
-            Look(Vector3.zero); // 첫 화면부터 이동할 때와 같은 보정을 적용한다.
-            Eye.clearFlags = CameraClearFlags.SolidColor; // 먼 도시가 끝나는 곳은 안개색으로 채운다.
-            Eye.backgroundColor = new Color32(16, 32, 53, 255); // 밤하늘 바탕색을 지정한다.
+            Eye = eye; // 카메라 참조 공유
+            Eye.orthographic = true; // 직교 투영 적용
+            Eye.orthographicSize = menu ? 3.78f : Mathf.Max(6.12f, 10.6f / Eye.aspect); // 양쪽 목표를 담는 시야 크기
+            Eye.transform.rotation = Quaternion.Euler(Pitch, 0, 0); // 도로와 화면 축 정렬
+            frameOffset = menu ? World((map ?? TrainingMap.Read()).path[^1]) + new Vector3(-2.45f, .65f, 0) : Vector3.forward * .14f; // 메뉴 오른쪽 지휘소 배치
+            Look(Vector3.zero); // 초기 시점 설정
+            Eye.clearFlags = CameraClearFlags.SolidColor; // 도시 외곽 단색 배경
+            Eye.backgroundColor = new Color32(16, 32, 53, 255); // 밤하늘 배경색
         }
-        public void Build(TrainingMap data, bool menu) // 공통 전장과 메인 메뉴 배경을 생성한다.
+        public void Build(TrainingMap data, bool menu) // 전장과 메뉴 배경 생성
         {
-            map = data; // 타일 경계와 이동 경로를 가져온다.
-            ConfigureCamera(Camera.main, menu); // 각 장면의 기본 카메라에 탑다운 구도를 적용한다.
-            RenderSettings.ambientMode = AmbientMode.Flat; // 어두운 면에도 간접광을 비춘다.
-            RenderSettings.ambientLight = new Color(.48f, .57f, .72f); // 차가운 도시의 그늘을 표현한다.
-            var sun = FindFirstObjectByType<Light>(); // 기본 방향 조명을 찾는다.
-            sun.transform.rotation = Quaternion.Euler(48, -36, 0); // 시설 뒤에 입체적인 그림자를 만든다.
-            sun.color = new Color(.89f, .94f, 1); // 달빛에 맞게 조명색을 지정한다.
-            sun.intensity = 1.25f; // 지면의 밝기를 조정한다.
-            Grid = Group("MapRoot", transform, Vector3.zero); // 전장 바닥과 배경을 정리한다.
-            Trace = Group("EffectRoot", transform, Vector3.zero); // 일시적인 탄도 효과를 분리한다.
-            Part(Grid, Dark, 0, -.62f, 0, 48, .65f, 40); // 도심 전체의 기초 지면을 만든다.
-            Part(Grid, "0C1722", 0, -.21f, 0, map.halfWidth * 2 + 1.25f, .3f, map.halfDepth * 2 + 1.25f); // 타일 사이에 어두운 줄눈을 만든다.
-            for (int x = -map.halfWidth; x <= map.halfWidth; x++) // 전장 너비만큼 채운다.
+            map = data; // 지도 데이터 참조
+            ConfigureCamera(Camera.main, menu); // 장면 카메라 구도 적용
+            RenderSettings.ambientMode = AmbientMode.Flat; // 균일한 환경광 적용
+            RenderSettings.ambientLight = new Color(.48f, .57f, .72f); // 도심의 푸른 간접광
+            var sun = FindFirstObjectByType<Light>(); // 주광 선택
+            sun.transform.rotation = Quaternion.Euler(46, -42, 0); // 왼쪽 위에서 비추는 햇빛
+            sun.shadows = LightShadows.Hard; // 선명한 셀 그림자
+            sun.shadowStrength = .86f; // 건물 아래의 밝기 확보
+            Grid = Group("MapRoot", transform, Vector3.zero); // 지도 원점
+            Trace = Group("EffectRoot", transform, Vector3.zero); // 전투 효과
+            var streets = Group("RoadTiles", Grid, Vector3.zero); // 타일 묶음
+            ground = StreetTiles.Board(map); // 1×1 타일 조립
+            asphalt = StreetTiles.RoadMaterial(); // 횡단보도와 차선 도안
+            streets.gameObject.AddComponent<MeshFilter>().sharedMesh = ground; // 통합 메시 지정
+            var renderer = streets.gameObject.AddComponent<MeshRenderer>(); // 도로 그리기
+            renderer.shadowCastingMode = ShadowCastingMode.Off; // 노면에는 그림자 수신만 적용
+            renderer.sharedMaterial = asphalt; // 도로 표면 연결
+            City(); // 도심 건물과 소품
+            Portal(); // 우측 침공 지점
+            Headquarters(); // 좌측 방어 목표
+            route = Group("Route", Grid, Vector3.zero); // 시설 배치용 노선
+            for (int i = 1; i < map.path.Count - 1; i++) // 목표와 포탈 제외
             {
-                for (int z = -map.halfDepth; z <= map.halfDepth; z++) // 깊이 방향으로 1미터 칸을 만든다.
+                var node = Group("Node " + i, route, World(map.path[i])); // 이동 지점
+                node.forward = World(map.path[i + 1] - map.path[i]); // 다음 노드 방향
+                foreach (int k in new[] { -1, 1 }) Part(node, "+FFB45F", .08f*k, .024f, 0, .052f, .02f, .23f).localRotation = Quaternion.Euler(0, -k*45, 0); // 노드 화살표
+            }
+            route.gameObject.SetActive(false); // 평시 안내선 숨김
+        }
+        public Vector3 ClampFocus(Vector3 focus) // 줌에 맞춰 화면 밖 여백 제한
+        {
+            float dx = Mathf.Max(0, map.halfWidth + .48f - Eye.orthographicSize * Eye.aspect); // 좌우 이동 한계
+            float dz = Mathf.Max(0, map.halfDepth + .48f - Eye.orthographicSize / Mathf.Sin(Pitch * Mathf.Deg2Rad)); // 상하 이동 한계
+            return new Vector3(Mathf.Clamp(focus.x, -dx, dx), 0, Mathf.Clamp(focus.z + frameOffset.z, -dz, dz) - frameOffset.z); // 보정된 화면 중심
+        }
+        public void Look(Vector3 focus) => Eye.transform.position = focus + frameOffset - Eye.transform.forward * 28; // 고정 구도의 카메라 이동
+        public bool TryTile(Vector2 pointer, out Vector2Int tile) // 포인터 위치를 격자 좌표로 변환
+        {
+            Ray ray = Eye.ScreenPointToRay(pointer); // 카메라 기준 광선 생성
+            if (!new Plane(Vector3.up, 0).Raycast(ray, out float depth)) // 지면 교차 여부 확인
+            {
+                tile = default; // 무효 타일 좌표 초기화
+                return false; // 지면 밖 입력 무시
+            }
+            Vector3 hit = ray.GetPoint(depth); // 지면의 월드 좌표
+            tile = new Vector2Int(Mathf.RoundToInt(hit.x), Mathf.RoundToInt(hit.z)); // 가장 가까운 타일 좌표
+            return true; // 좌표 변환 성공 반환
+        }
+        public void Highlight(bool show, Vector2Int hover, bool valid) // 설치 중 이동 경로 표시
+        {
+            if (route.gameObject.activeSelf != show) route.gameObject.SetActive(show); // 배치 상태 전환
+        }
+        void City() // 크기가 같은 도심 모형 재사용
+        {
+            var templates = new Dictionary<(string, Vector3Int), Transform>(); // 종류별 모형 원본
+            foreach (var prop in map.props) // 등록된 점유 정보 순회
+            {
+                var key = (prop.kind, prop.Size); // 가로·깊이·높이 조합
+                if (templates.TryGetValue(key, out var source)) // 같은 규격의 모형 복제
                 {
-                    var p = new Vector2Int(x, z); // 칸을 식별한다.
-                    int i = map.path.IndexOf(p); // 적의 이동 경로인지 확인한다.
-                    var slab = Part(Grid, i < 0 ? Paving(p) : "1C2A3B", x, -.055f, z, .979f, .11f, .979f); // 일반 칸과 도로의 색상을 구분한다.
-                    if (i < 0) tiles.Add(p, slab.GetComponent<Renderer>()); // 일반 칸만 설치 후보로 기록한다.
-                    else if (i > 0 && i < map.path.Count - 1) Arrow(p, map.path[i + 1] - p, i); // 출현 방향을 표시한다.
+                    var clone = Instantiate(source, Grid, false); // 메시와 재질 공유
+                    clone.localPosition = prop.Center; // 대상 구역의 중심
+                    continue; // 중복 모델링 생략
                 }
+                var item = CityProps.Build(this, Grid, prop.kind, prop.Center, prop.Size); // 실측 구역에 모형 생성
+                Merge(item); // 같은 재질의 세부 파츠 통합
+                templates.Add(key, item); // 복제 원본 등록
             }
-            City(); // 전장 바깥을 근미래 도심으로 채운다.
-            Portal(); // 적의 진입 지점을 만든다.
-            Headquarters(); // 아군의 방어 목표를 만든다.
         }
-        public void Look(Vector3 focus) => Eye.transform.position = focus + frameOffset - Eye.transform.forward * 28; // 구도를 유지하며 카메라 초점만 이동한다.
-        public bool TryTile(Vector2 pointer, out Vector2Int tile) // 포인터 아래의 지면을 찾아 가장 가까운 칸으로 변환한다.
+        void Merge(Transform item) // 고정 건물의 그리기 호출 절약
         {
-            Ray ray = Eye.ScreenPointToRay(pointer); // 현재 카메라 위치와 확대율로 광선을 만든다.
-            if (!new Plane(Vector3.up, 0).Raycast(ray, out float depth)) // 지면과 만나는 지점이 있는지 확인한다.
+            var materials = new Dictionary<Material, List<CombineInstance>>(); // 재질별 정점 묶음
+            foreach (var part in item.GetComponentsInChildren<MeshFilter>()) // 각 부속 모형 순회
             {
-                tile = default; // 교차하지 않으면 사용할 좌표를 비운다.
-                return false; // 지면 밖으로 향하는 입력을 무시한다.
+                var mat = part.GetComponent<MeshRenderer>().sharedMaterial; // 기존 표면 보존
+                if (!materials.TryGetValue(mat, out var group)) materials.Add(mat, group = new List<CombineInstance>()); // 색상별 목록
+                group.Add(new CombineInstance { mesh = part.sharedMesh, transform = item.worldToLocalMatrix * part.transform.localToWorldMatrix }); // 건물 기준 좌표 변환
             }
-            Vector3 hit = ray.GetPoint(depth); // 바닥의 월드 좌표를 구한다.
-            tile = new Vector2Int(Mathf.RoundToInt(hit.x), Mathf.RoundToInt(hit.z)); // 전장 경계 검사를 위해 외부 좌표도 그대로 돌려준다.
-            return true; // 타일 좌표가 계산되었음을 알린다.
-        }
-        static string Paving(Vector2Int p) => (p.x + p.y) % 2 == 0 ? "455B70" : "40556B"; // 명도를 교차시켜 타일을 읽기 쉽게 한다.
-        public void Highlight(bool show, Vector2Int hover, bool valid) // 배치할 때만 설치 가능 영역을 드러낸다.
-        {
-            foreach (var pair in tiles) pair.Value.sharedMaterial = Paint(show && pair.Key == hover ? valid ? "+50EFAB" : Hot : show ? "426F74" : Paving(pair.Key)); // 마우스 위치에 맞춰 칸을 강조한다.
-        }
-        void Arrow(Vector2Int p, Vector2Int dir, int i) // 도로에 진행 방향과 가장자리 라인을 표시한다.
-        {
-            var road = Group("Lane", Grid, World(p)); // 도로 중심을 기준으로 배치한다.
-            road.forward = World(dir); // 다음 타일로 방향을 맞춘다.
-            foreach (int k in new[] { -1, 1 }) // 도로 양쪽에 표시를 추가한다.
+            for (int i = item.childCount - 1; i >= 0; i--) // 임시 부품 분리
             {
-                Part(road, "+B3764F", .449f * k, .01f, 0, .028f, .012f, .76f); // 경로에 주황색 가장자리를 긋는다.
-                if (i % 2 == 1) Part(road, "+FFB865", .108f * k, .02f, 0, .065f, .022f, .335f).localRotation = Quaternion.Euler(0, -k * 45, 0); // 방향을 나타내는 갈매기 표시를 그린다.
+                var child = item.GetChild(i); // 기존 모형 참조
+                child.SetParent(null, false); // 복제할 계층에서 제외
+                child.gameObject.SetActive(false); // 한 프레임 중복 방지
+                Destroy(child.gameObject); // 임시 모형 해제
+            }
+            foreach (var pair in materials) // 재질별 최종 메시 생성
+            {
+                var part = Group("Surface", item, Vector3.zero); // 해당 건물 하위 배치
+                var mesh = new Mesh { name = item.name, indexFormat = IndexFormat.UInt32 }; // 다수의 정점 지원
+                mesh.CombineMeshes(pair.Value.ToArray()); // 조각을 하나로 결합
+                blocks.Add(mesh); // 해제할 자원 기록
+                part.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh; // 공유할 기하 정보
+                part.gameObject.AddComponent<MeshRenderer>().sharedMaterial = pair.Key; // 기존 셀 도색
             }
         }
-        void City() // 빌딩과 경계등으로 전장을 둘러싼다.
+        void Portal() // 포탈 바위와 회전 효과 분리
         {
-            var rng = new System.Random(73); // 전투 난수와 분리하여 같은 야경을 재현한다.
-            var blocks = Group("Skyline", Grid, Vector3.zero); // 도심 장식을 묶는다.
-            for (int i = -6; i <= 6; i++) // 좌우 구역의 건물을 배열한다.
+            var origin = Group("Gate", Grid, World(map.path[0])); // 침공 경로 입구
+            var rift = TrainingModels.Spawn(this, origin, TrainingModels.Rift, 2.1f); // 블렌더 균열 모델
+            rift.localRotation = Quaternion.Euler(0,-90,0); // 도로 방향
+            Gate = Group("Flecks", origin, Vector3.up * .64f); // 회전하는 빛 조각
+            Gate.rotation = Eye.transform.rotation; // 화면을 향하는 입자
+            for (int i = 0; i < 9; i++) // 외곽 마력 불씨
             {
-                for (int j = -5; j <= 5; j++) // 전장 앞뒤에 도심 구획을 배치한다.
-                {
-                    if (Mathf.Abs(i) < 4 && Mathf.Abs(j) < 3) continue; // 게임 영역을 비워 둔다.
-                    float h = .6f + (float)rng.NextDouble() * (j < 0 || Mathf.Abs(i) == 4 ? 1.15f : 4.4f); // 앞쪽 건물이 전장을 가리지 않게 한다.
-                    var b = Group("Block", blocks, new Vector3(i * 2.85f, -.29f, j * 2.33f)); // 건물 사이에 샛길을 둔다.
-                    Part(b, rng.Next(2) == 1 ? "213348" : "2D4359", 0, h / 2, 0, 2.35f, h, 1.89f); // 건물 본체를 세운다.
-                    Part(b, Dark, 0, h, 0, 2.43f, .14f, 1.98f); // 지붕 끝을 강조한다.
-                    Part(b, Steel, -.33f, h + .18f, .16f, .93f, .32f, .65f); // 옥상 기계실을 만든다.
-                    Part(b, "+FB6953", -.7f, h + .41f, .2f, .075f, .13f, .075f); // 건물마다 경고등을 설치한다.
-                    for (float y = .43f; y < h - .2f; y += .54f) // 외벽의 층을 표현한다.
-                    {
-                        Part(b, rng.Next(6) == 0 ? "+FFBD75" : "+4C7990", 0, y, -.95f, 1.94f, .09f, .016f); // 창문 띠의 밝기를 달리한다.
-                    }
-                }
-            }
-            foreach (int k in new[] { -1, 1 }) // 작전 지역의 앞뒤를 표시한다.
-            {
-                for (int x = -8; x <= 8; x += 2) // 방호벽과 빛나는 표식을 번갈아 배치한다.
-                {
-                    Part(Grid, Steel, x, .04f, 4.74f * k, 1.88f, .28f, .23f); // 낮은 방벽을 세운다.
-                    Part(Grid, x < 0 ? Amber : Cyan, x, .19f, 4.74f * k, .58f, .035f, .09f); // 양 진영의 색으로 경계를 구분한다.
-                }
+                float a = 2 * Mathf.PI * i / 9; // 입자 방향
+                Part(Gate, i % 3 == 0 ? "+FFD5AB" : "+FF4486", .95f*Mathf.Cos(a), .86f*Mathf.Sin(a), 0, .04f, .075f, .04f); // 균열 둘레의 분홍색 잔광
             }
         }
-        void Portal() // 보랏빛 틈과 회전하는 붉은 고리를 만든다.
+        void Headquarters() // 방어 목표 강조
         {
-            var origin = Group("Gate", Grid, World(map.path[0])); // 경로의 첫 칸에 배치한다.
-            Part(origin, "502557", 0, .1f, 0, 1.54f, .17f, 1.54f, PrimitiveType.Cylinder); // 이계화된 바닥을 만든다.
-            Gate = Group("Rift", origin, Vector3.up * 1.05f); // 회전하는 균열을 중앙에 띄운다.
-            Gate.rotation = Eye.transform.rotation; // 카메라에서 고리가 보이게 한다.
-            Part(Gate, "+8F2366", 0, 0, 0, 1.24f, 1.24f, .26f, PrimitiveType.Sphere); // 균열의 내부를 채운다.
-            Part(Gate, "+250D32", 0, 0, -.11f, .78f, 1.11f, .23f, PrimitiveType.Sphere); // 어두운 핵을 넣는다.
-            for (int i = 0; i < 24; i++) // 고리를 여러 조각으로 나눈다.
+            var hq = Group("HQ", Grid, World(map.path[^1])); // 마지막 이동 노드
+            Part(hq, "34354B", 0,.015f,0,2.46f,.03f,2.46f); // 방어구역 바닥
+            for (int i = 0; i < 4; i++) // 네 방향 안전선
             {
-                float a = i * Mathf.PI / 12; // 원 위의 위치를 구한다.
-                Part(Gate, i % 4 == 0 ? "+FFF2CE" : Hot, .72f * Mathf.Cos(a), .72f * Mathf.Sin(a), 0, i % 4 == 0 ? .32f : .12f, .165f, .17f).localRotation = Quaternion.Euler(0, 0, i * 15); // 빛나는 파편을 둘러놓는다.
+                var edge = Group("Boundary", hq, Vector3.zero); // 가장자리 한 면
+                edge.localRotation = Quaternion.Euler(0, i * 90, 0); // 직각 회전
+                Part(edge,"+FFBC54",0,.043f,1.19f,2.36f,.012f,.035f); // 주황색 외곽선
+                for (int j = -4; j <= 4; j++) Part(edge,"+E59832",j*.245f,.04f,1.07f,.115f,.01f,.18f).localRotation = Quaternion.Euler(0,35,0); // 사선 경계 표시
             }
-        }
-        void Headquarters() // 청록색 지휘소와 옥상 비콘을 만든다.
-        {
-            var baseCamp = Group("HQ", Grid, World(map.path[^1])); // 지휘소를 도로 마지막 칸에 세운다.
-            Part(baseCamp, Dark, 0, .3f, 0, 1.02f, .6f, 1.02f); // 강화 기단을 만든다.
-            Part(baseCamp, Cyan, 0, .65f, 0, .94f, .15f, .94f); // 청록색 식별등을 두른다.
-            Part(baseCamp, "BDD6DF", 0, .87f, 0, 1, .29f, 1); // 밝은 상부 장갑을 덮는다.
-            Part(baseCamp, Dark, 0, 1.07f, 0, .79f, .18f, .79f); // 표식 받침대를 배치한다.
-            Part(baseCamp, Cyan, 0, 1.46f, 0, .39f, .39f, .39f).localRotation = Quaternion.Euler(45, 0, 45); // 떠 있는 마름모로 목표를 강조한다.
-            foreach (int i in new[] { -1, 1 }) Part(baseCamp, "88A6B5", i * .43f, .6f, -.43f, .17f, 1.2f, .19f); // 양쪽 기둥을 세운다.
+            TrainingModels.Spawn(this, hq, TrainingModels.Headquarters, 1.94f).localPosition = Vector3.up * .038f; // 지휘소 모형 배치
         }
     }
 }

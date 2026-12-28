@@ -99,7 +99,7 @@ namespace ProjectD // 프로젝트 네임스페이스
             Require(events == EventSystem.current && events.currentInputModule && events.currentInputModule.isActiveAndEnabled, "입력 모듈 미복구"); // 입력 모듈 활성 확인
             var panel = SingleActive<PanelUI>(); // 화면 패널 중복 검사
             Require(panel.gameObject.scene == SceneManager.GetActiveScene(), "이전 장면의 화면이 남아 있습니다."); // 현재 장면 소속 확인
-            var area = panel.transform.Find("HUD/Safe Area"); // HUD 안전 영역 조회
+            var area = panel.GetComponentInChildren<Canvas>().transform.Find("Safe Area"); // HUD 안전 영역 조회
             var popups = area.GetComponentsInChildren<Button>().Select(b => b.transform.parent).Where(p => p.parent == area && p.name == "Panel").Distinct().ToArray(); // 확인창별 버튼 그룹 구분
             Require(popups.Length == (modal ? 1 : 0), $"확인창 개수 오류 {popups.Length}"); // 활성 확인창 개수 검증
             scope = modal ? popups[0] : area; // 버튼 탐색 범위 지정
@@ -237,8 +237,11 @@ namespace ProjectD // 프로젝트 네임스페이스
             var district = SingleActive<BattleScreen>().GetComponent<District>(); // 전장 구성 객체 조회
             var eye = district.Eye; // 전장 카메라 조회
             Require(district.Grid && district.Gate && eye.isActiveAndEnabled && eye.orthographic, "전장 구성 누락"); // 전장 모형과 직교 카메라 확인
-            Require(Quaternion.Angle(eye.transform.rotation, Quaternion.Euler(75, 0, 0)) < .1f, $"전장 시점 오류 {eye.transform.eulerAngles}"); // 카메라 고정 각도 검증 확인
+            Require(Quaternion.Angle(eye.transform.rotation, Quaternion.Euler(60, 0, 0)) < .1f, $"전장 시점 오류 {eye.transform.eulerAngles}"); // 카메라 고정 각도 검증 확인
             Debug.Log($"JOURNEY_BATTLE camera={eye.transform.eulerAngles:F2} size={Screen.width}x{Screen.height}"); // 전장 시점과 해상도 기록
+            var manager = SingleActive<BattleManager>(); // 전투 관리자 중복 검사
+            foreach (var group in new[] { "MapRoot", "UnitRoot", "FacilityRoot", "EnemyRoot", "EffectRoot", "UIRoot" }) Require(manager.transform.Find(group), "전장 계층 누락 " + group); // 계층별 책임 확인
+            yield return FieldOrders(manager); // 시설 설치와 실제 첫 교전
             string menu = L("메뉴", "Menu"); // 전장 메뉴 문구 선택
             string lobby = L("로비로 복귀", "Return to lobby"); // 로비 복귀 문구 선택
             string resume = L("전투 복귀", "Resume"); // 전투 복귀 문구 선택

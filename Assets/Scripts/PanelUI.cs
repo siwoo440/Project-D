@@ -34,6 +34,9 @@ namespace ProjectD // 게임 화면 범위
         Action accept, reject; // 승인과 취소 동작
         int closedFrame = -1; // 닫기 클릭의 전장 전달 방지
         protected CommandInput controls; // 현재 화면 입력 구성
+#if PROJECT_D_QA // 검증 빌드 전용
+        internal void SelectPointer(UnityEngine.InputSystem.Mouse pointer) => controls.Battle.devices = new UnityEngine.InputSystem.InputDevice[] { pointer }; // 실제 사용자 마우스와 분리
+#endif // 일반 입력 유지
         protected bool Blocked // 팝업과 장면 전환 우선 처리
         {
             get // 장면 전환과 입력 상태 확인
