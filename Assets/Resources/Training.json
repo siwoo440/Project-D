@@ -5,7 +5,7 @@
   "hq": 3,
   "energy": 100,
   "energyMax": 150,
-  "energyRate": 0.6,
+  "energyRate": 1.2,
   "people": 1000,
   "peopleMax": 1200,
   "peopleRate": 2,
@@ -100,9 +100,9 @@
     },
     {
       "count": 16,
-      "interval": 0.84,
-      "hp": 172,
-      "speed": 1.9,
+      "interval": 1,
+      "hp": 160,
+      "speed": 1.8,
       "armor": 8,
       "portal": 760
     }

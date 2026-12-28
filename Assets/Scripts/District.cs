@@ -23,6 +23,7 @@ namespace ProjectD // 전장 표현을 게임 판정과 분리한다.
             t.localPosition = pos; // 원하는 타일에 배치한다.
             return t; // 회전과 이동이 가능한 참조를 반환한다.
         }
+        public Material Surface(string code) => Paint(code); // 전투 표시에서도 기존 재질을 재사용한다.
         Material Paint(string code) // 실내등과 일반 표면을 구분한다.
         {
             if (paints.TryGetValue(code, out var mat)) return mat; // 생성한 재질을 다시 사용한다.
